@@ -1,0 +1,66 @@
+{
+  "model_architecture": "Graph Message-Passing Multi-Horizon Node Regressor (MLP + Normalized Adjacency)",
+  "dataset_summary": {
+    "supply_nodes": 50,
+    "directed_edges": 113,
+    "synthetic_scenarios": 80,
+    "total_node_samples": 4000,
+    "feature_dimensions": 14
+  },
+  "cross_validation": {
+    "strategy": "5-Fold GroupKFold (Scenario-Isolated)",
+    "overall_mae_days": 0.4112,
+    "overall_rmse_days": 0.657,
+    "overall_r2_score": 0.9461,
+    "training_duration_sec": 2.64,
+    "folds": [
+      {
+        "fold": 1,
+        "mae_days": 0.4454,
+        "rmse_days": 0.7548,
+        "r2_score": 0.9404
+      },
+      {
+        "fold": 2,
+        "mae_days": 0.3811,
+        "rmse_days": 0.5581,
+        "r2_score": 0.9481
+      },
+      {
+        "fold": 3,
+        "mae_days": 0.4464,
+        "rmse_days": 0.7461,
+        "r2_score": 0.9334
+      },
+      {
+        "fold": 4,
+        "mae_days": 0.4054,
+        "rmse_days": 0.6272,
+        "r2_score": 0.9522
+      },
+      {
+        "fold": 5,
+        "mae_days": 0.3777,
+        "rmse_days": 0.5698,
+        "r2_score": 0.9581
+      }
+    ]
+  },
+  "horizon_metrics": {
+    "30_days": {
+      "mae_days": 0.3579,
+      "rmse_days": 0.5503,
+      "r2_score": 0.9835
+    },
+    "60_days": {
+      "mae_days": 0.5967,
+      "rmse_days": 1.0027,
+      "r2_score": 0.901
+    },
+    "90_days": {
+      "mae_days": 0.2791,
+      "rmse_days": 0.4181,
+      "r2_score": 0.9537
+    }
+  }
+}
