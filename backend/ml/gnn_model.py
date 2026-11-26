@@ -64,14 +64,26 @@ class RipplePredictor:
             except Exception as e:
                 logger.warning(f"Failed to initialize PyG GNN model: {e}")
 
-    def predict_ripple(self, nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]]) -> Dict[str, Dict[str, float]]:
+    def predict_ripple(
+        self,
+        nodes: List[Dict[str, Any]],
+        edges: List[Dict[str, Any]],
+        horizon_days: int = 30,
+    ) -> Dict[str, Dict[str, float]]:
         """
-        Calculates delay propagation and multi-tier vulnerability for every node.
-        Returns mapping: node_id -> { "predicted_delay": float, "risk_score": float, "tier": int }
+        Calculates multi-hop delay propagation and vulnerability for every node
+        at a target forecast horizon (0, 30, 60, or 90 days out).
+        Returns mapping: node_id -> {
+          "predicted_delay": float,
+          "risk_score": float,
+          "horizon_30d_prob": float,
+          "horizon_60d_prob": float,
+          "horizon_90d_prob": float,
+        }
         """
         node_map = {n["id"]: idx for idx, n in enumerate(nodes)}
         num_nodes = len(nodes)
-        
+
         # Build adjacency graph
         adj: Dict[int, List[Tuple[int, float]]] = {i: [] for i in range(num_nodes)}
         for e in edges:
@@ -88,11 +100,20 @@ class RipplePredictor:
         for idx, n in enumerate(nodes):
             current_shocks[idx] = float(n.get("current_risk_score", 0.0))
 
+        # Horizon-dependent hop depth and decay profile (0d, 30d, 60d, 90d)
+        if horizon_days <= 0:
+            max_hops, damping, horizon_scale = 1, 0.45, 0.75
+        elif horizon_days <= 30:
+            max_hops, damping, horizon_scale = 3, 0.65, 1.0
+        elif horizon_days <= 60:
+            max_hops, damping, horizon_scale = 4, 0.70, 0.85
+        else:
+            max_hops, damping, horizon_scale = 4, 0.58, 0.65
+
         # Topological Multi-Hop Propagation simulation (Power-iteration diffusion)
         propagated_shocks = np.copy(current_shocks)
-        damping = 0.65
 
-        for hop in range(3): # 3 hops
+        for _ in range(max_hops):
             next_shocks = np.copy(propagated_shocks)
             for u in range(num_nodes):
                 if propagated_shocks[u] > 0.05:
@@ -102,20 +123,25 @@ class RipplePredictor:
                             next_shocks[v] = min(1.0, next_shocks[v] + transfer * 0.5)
             propagated_shocks = next_shocks
 
-        # Calculate predicted delays (days)
+        # Calculate predicted delays (days) across horizons
         results = {}
         for idx, n in enumerate(nodes):
             nid = n["id"]
-            shock = float(propagated_shocks[idx])
+            shock = float(propagated_shocks[idx]) * horizon_scale
+            shock = min(1.0, max(float(n.get("base_risk_score", 0.0)), shock))
+            # Keep origin shocks unattenuated at t=0/30
+            if current_shocks[idx] > shock and horizon_days <= 30:
+                shock = float(current_shocks[idx])
+
             criticality = float(n.get("criticality_tier", 2))
-            # Delay in days = shock * 25.0 days * criticality multiplier
             delay = round(shock * 20.0 * (1.0 + 0.2 * (3 - criticality)), 1)
-            
+
             results[nid] = {
                 "predicted_delay": delay,
-                "risk_score": round(max(float(n.get("base_risk_score", 0.0)), shock), 3),
-                "horizon_30d_prob": round(min(1.0, shock * 1.1), 2),
-                "horizon_90d_prob": round(min(1.0, shock * 0.75), 2)
+                "risk_score": round(shock, 3),
+                "horizon_30d_prob": round(min(1.0, shock * 1.05), 2),
+                "horizon_60d_prob": round(min(1.0, shock * 0.88), 2),
+                "horizon_90d_prob": round(min(1.0, shock * 0.68), 2),
             }
 
         return results

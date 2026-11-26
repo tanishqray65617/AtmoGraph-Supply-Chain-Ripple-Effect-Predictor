@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
-from app.api.v1.endpoints import graph, ingest, websocket, analytics
+from app.api.v1.endpoints import graph, ingest, websocket, analytics, predict
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -22,6 +22,7 @@ app.add_middleware(
 app.include_router(graph.router, prefix=f"{settings.API_V1_STR}", tags=["Graph Topology"])
 app.include_router(ingest.router, prefix=f"{settings.API_V1_STR}", tags=["News Ingestion"])
 app.include_router(analytics.router, prefix=f"{settings.API_V1_STR}", tags=["Resilience Analytics"])
+app.include_router(predict.router, prefix=f"{settings.API_V1_STR}", tags=["GNN Ripple Prediction"])
 app.include_router(websocket.router, tags=["WebSocket Live Telemetry"])
 
 @app.get("/health", tags=["Health"])
