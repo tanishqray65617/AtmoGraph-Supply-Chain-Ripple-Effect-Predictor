@@ -1,5 +1,6 @@
 import json
 import os
+import time
 import logging
 from typing import Dict, Any, List, Optional
 from neo4j import GraphDatabase, Driver
@@ -10,6 +11,7 @@ logger = logging.getLogger(__name__)
 class GraphService:
     def __init__(self):
         self.driver: Optional[Driver] = None
+        self._neo4j_retry_after: float = 0.0
         self._memory_graph: Dict[str, Any] = {"nodes": [], "edges": []}
         self._load_local_fallback()
 
@@ -35,15 +37,24 @@ class GraphService:
                 logger.warning(f"Could not load fallback supply_chain_data.json: {e}")
 
     def get_driver(self) -> Optional[Driver]:
+        now = time.monotonic()
+        if now < self._neo4j_retry_after:
+            return None
+
         if self.driver is None:
             try:
-                self.driver = GraphDatabase.driver(
+                candidate = GraphDatabase.driver(
                     settings.NEO4J_URI,
-                    auth=(settings.NEO4J_USER, settings.NEO4J_PASSWORD)
+                    auth=(settings.NEO4J_USER, settings.NEO4J_PASSWORD),
+                    connection_timeout=1.0,
+                    connection_acquisition_timeout=1.5
                 )
+                candidate.verify_connectivity()
+                self.driver = candidate
             except Exception as e:
-                logger.warning(f"Neo4j driver connection failed: {e}. Utilizing in-memory graph repository.")
+                logger.warning(f"Neo4j driver connection failed: {e}. Utilizing in-memory graph repository for 60s.")
                 self.driver = None
+                self._neo4j_retry_after = now + 60.0
         return self.driver
 
     def close(self):
@@ -78,6 +89,8 @@ class GraphService:
                     return {"nodes": neo_nodes, "edges": neo_edges}
         except Exception as e:
             logger.warning(f"Neo4j query failed, returning fallback graph: {e}")
+            self.driver = None
+            self._neo4j_retry_after = time.monotonic() + 60.0
 
         return self._memory_graph
 
@@ -104,8 +117,23 @@ class GraphService:
                     """, node_id=node_id, risk=new_risk, delay=delay_days)
             except Exception as e:
                 logger.error(f"Failed to update Neo4j node {node_id}: {e}")
+                self.driver = None
+                self._neo4j_retry_after = time.monotonic() + 60.0
 
         return updated
+
+    def get_health_summary(self) -> Dict[str, Any]:
+        """Return operational status of Neo4j driver and active graph store."""
+        now = time.monotonic()
+        neo4j_status = "connected" if self.driver is not None else (
+            "cooldown_fallback" if now < self._neo4j_retry_after else "standby"
+        )
+        return {
+            "storage_mode": "neo4j" if self.driver is not None else "in_memory_fallback",
+            "neo4j_status": neo4j_status,
+            "nodes_count": len(self._memory_graph.get("nodes", [])),
+            "edges_count": len(self._memory_graph.get("edges", [])),
+        }
 
 graph_service = GraphService()
 

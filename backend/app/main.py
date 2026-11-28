@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.api.v1.endpoints import graph, ingest, websocket, analytics, predict
+from app.services.graph_service import graph_service
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -27,9 +28,11 @@ app.include_router(websocket.router, tags=["WebSocket Live Telemetry"])
 
 @app.get("/health", tags=["Health"])
 async def health_check():
+    summary = graph_service.get_health_summary()
     return {
         "status": "healthy",
         "service": settings.APP_NAME,
         "version": settings.APP_VERSION,
-        "graph_nodes_loaded": True
+        "graph_nodes_loaded": summary["nodes_count"] > 0,
+        **summary,
     }
