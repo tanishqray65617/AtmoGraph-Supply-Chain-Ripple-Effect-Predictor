@@ -11,11 +11,11 @@ interface NetworkGraphProps {
 }
 
 const TYPE_COLORS: Record<string, string> = {
-  RawMaterialSupplier: '#3b82f6', // blue
-  Manufacturer: '#8b5cf6',       // purple
-  Port: '#06b6d4',               // cyan
-  DistributionCenter: '#f59e0b', // amber
-  Retailer: '#10b981'            // emerald
+  RawMaterialSupplier: '#7B5CFF', // Electric Purple
+  Manufacturer: '#111216',        // Solid Ink Black
+  Port: '#0EA5E9',                // Crisp Sky Blue
+  DistributionCenter: '#D4F542',  // Acid Lime
+  Retailer: '#10B981'             // Emerald
 };
 
 export const NetworkGraph: React.FC<NetworkGraphProps> = ({
@@ -37,40 +37,32 @@ export const NetworkGraph: React.FC<NetworkGraphProps> = ({
 
     svg.selectAll('*').remove();
 
-    // Defs for glow filter & arrowheads
+    // Crisp flat arrowheads (no glow filters)
     const defs = svg.append('defs');
 
-    // Arrow markers
     defs.append('marker')
       .attr('id', 'arrow')
       .attr('viewBox', '0 -5 10 10')
-      .attr('refX', 22)
+      .attr('refX', 20)
       .attr('refY', 0)
       .attr('markerWidth', 6)
       .attr('markerHeight', 6)
       .attr('orient', 'auto')
       .append('path')
       .attr('d', 'M0,-5L10,0L0,5')
-      .attr('fill', '#4b5563');
+      .attr('fill', '#111216');
 
     defs.append('marker')
       .attr('id', 'arrow-risk')
       .attr('viewBox', '0 -5 10 10')
-      .attr('refX', 22)
+      .attr('refX', 20)
       .attr('refY', 0)
       .attr('markerWidth', 6)
       .attr('markerHeight', 6)
       .attr('orient', 'auto')
       .append('path')
       .attr('d', 'M0,-5L10,0L0,5')
-      .attr('fill', '#ef4444');
-
-    // Glow filter for high risk nodes
-    const filter = defs.append('filter').attr('id', 'glow');
-    filter.append('feGaussianBlur').attr('stdDeviation', '4').attr('result', 'coloredBlur');
-    const feMerge = filter.append('feMerge');
-    feMerge.append('feMergeNode').attr('in', 'coloredBlur');
-    feMerge.append('feMergeNode').attr('in', 'SourceGraphic');
+      .attr('fill', '#FF5722');
 
     const container = svg.append('g').attr('class', 'graph-container');
 
@@ -87,7 +79,7 @@ export const NetworkGraph: React.FC<NetworkGraphProps> = ({
     // Deep copy graph data for D3 force simulation
     const simulationNodes = nodes.map(d => ({ ...d }));
     const nodeMap = new Map(simulationNodes.map(d => [d.id, d]));
-    
+
     const simulationLinks = edges
       .filter(e => {
         const src = typeof e.source === 'object' ? e.source.id : e.source;
@@ -102,10 +94,10 @@ export const NetworkGraph: React.FC<NetworkGraphProps> = ({
 
     // Setup Force Simulation
     const simulation = d3.forceSimulation<any>(simulationNodes)
-      .force('link', d3.forceLink<any, any>(simulationLinks).id(d => d.id).distance(100))
-      .force('charge', d3.forceManyBody().strength(-300))
+      .force('link', d3.forceLink<any, any>(simulationLinks).id(d => d.id).distance(115))
+      .force('charge', d3.forceManyBody().strength(-340))
       .force('center', d3.forceCenter(width / 2, height / 2))
-      .force('collision', d3.forceCollide().radius(28));
+      .force('collision', d3.forceCollide().radius(30));
 
     // Render Edges
     const link = container.append('g')
@@ -117,10 +109,19 @@ export const NetworkGraph: React.FC<NetworkGraphProps> = ({
       .attr('stroke', (d) => {
         const srcRisk = d.source.current_risk_score || 0;
         const tgtRisk = d.target.current_risk_score || 0;
-        return (srcRisk > riskThreshold || tgtRisk > riskThreshold) ? '#ef4444' : '#374151';
+        return (srcRisk > riskThreshold || tgtRisk > riskThreshold) ? '#FF5722' : '#9CA3AF';
       })
-      .attr('stroke-opacity', 0.6)
-      .attr('stroke-width', (d) => (d.criticality === 'CRITICAL' ? 2.5 : 1.5))
+      .attr('stroke-opacity', (d) => {
+        const srcRisk = d.source.current_risk_score || 0;
+        const tgtRisk = d.target.current_risk_score || 0;
+        return (srcRisk > riskThreshold || tgtRisk > riskThreshold) ? 0.95 : 0.65;
+      })
+      .attr('stroke-width', (d) => {
+        const srcRisk = d.source.current_risk_score || 0;
+        const tgtRisk = d.target.current_risk_score || 0;
+        if (srcRisk > riskThreshold || tgtRisk > riskThreshold) return 2.5;
+        return d.criticality === 'CRITICAL' ? 2 : 1.25;
+      })
       .attr('marker-end', (d) => {
         const srcRisk = d.source.current_risk_score || 0;
         const tgtRisk = d.target.current_risk_score || 0;
@@ -156,44 +157,48 @@ export const NetworkGraph: React.FC<NetworkGraphProps> = ({
           })
       );
 
-    // Node Outer Ring / Ripple Pulse for High Risk
+    // Solid outer square frame for disrupted nodes (no glow, no ping)
     node.each(function(d) {
       const g = d3.select(this);
       const isHighRisk = (d.current_risk_score || 0) >= 0.7;
       if (isHighRisk) {
-        g.append('circle')
-          .attr('r', 20)
+        g.append('rect')
+          .attr('x', -16)
+          .attr('y', -16)
+          .attr('width', 32)
+          .attr('height', 32)
           .attr('fill', 'none')
-          .attr('stroke', '#ef4444')
+          .attr('stroke', '#FF5722')
           .attr('stroke-width', 2)
-          .attr('stroke-opacity', 0.8)
-          .attr('class', 'animate-ping');
+          .attr('stroke-dasharray', '4,2');
       }
     });
 
-    // Node Circle
-    node.append('circle')
-      .attr('r', d => (selectedNode?.id === d.id ? 16 : 12))
+    // Crisp Square Node Shape with Solid Black Border
+    node.append('rect')
+      .attr('x', d => (selectedNode?.id === d.id ? -13 : -10))
+      .attr('y', d => (selectedNode?.id === d.id ? -13 : -10))
+      .attr('width', d => (selectedNode?.id === d.id ? 26 : 20))
+      .attr('height', d => (selectedNode?.id === d.id ? 26 : 20))
       .attr('fill', (d) => {
         const risk = d.current_risk_score || 0;
-        if (risk >= 0.75) return '#ef4444'; // Red
-        if (risk >= 0.40) return '#f59e0b'; // Amber
-        return TYPE_COLORS[d.type] || '#6b7280';
+        if (risk >= 0.75) return '#FF5722'; // Vivid Orange-Red
+        if (risk >= 0.40) return '#F59E0B'; // Amber
+        return TYPE_COLORS[d.type] || '#6B7280';
       })
-      .attr('stroke', (d) => (selectedNode?.id === d.id ? '#ffffff' : '#1f2937'))
-      .attr('stroke-width', d => (selectedNode?.id === d.id ? 3 : 1.5))
-      .attr('filter', (d) => ((d.current_risk_score || 0) >= 0.6 ? 'url(#glow)' : null));
+      .attr('stroke', '#111216')
+      .attr('stroke-width', d => (selectedNode?.id === d.id ? 3 : 2));
 
-    // Node Label
+    // High-contrast Montserrat Node Label
     node.append('text')
       .text(d => d.name)
-      .attr('x', 16)
+      .attr('x', 15)
       .attr('y', 4)
+      .attr('font-family', 'Montserrat, sans-serif')
       .attr('font-size', '10px')
-      .attr('fill', '#e5e7eb')
-      .attr('font-weight', '500')
-      .attr('pointer-events', 'none')
-      .attr('opacity', 0.85);
+      .attr('fill', '#111216')
+      .attr('font-weight', d => ((d.current_risk_score || 0) >= 0.5 || selectedNode?.id === d.id ? '700' : '600'))
+      .attr('pointer-events', 'none');
 
     // Simulation Tick Updates
     simulation.on('tick', () => {
@@ -212,9 +217,15 @@ export const NetworkGraph: React.FC<NetworkGraphProps> = ({
   }, [nodes, edges, selectedNode, riskThreshold]);
 
   return (
-    <div className="w-full h-full relative overflow-hidden bg-[#070b12]">
-      <svg ref={svgRef} className="w-full h-full select-none" />
+    <div
+      className="w-full flex-1 h-[620px] min-h-[620px] relative overflow-hidden bg-[#FAF9F6]"
+      style={{
+        backgroundImage:
+          'linear-gradient(to right, #E6E4DC 1px, transparent 1px), linear-gradient(to bottom, #E6E4DC 1px, transparent 1px)',
+        backgroundSize: '32px 32px'
+      }}
+    >
+      <svg ref={svgRef} className="w-full h-full min-h-[620px] block select-none" />
     </div>
   );
 };
-

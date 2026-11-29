@@ -15,51 +15,51 @@ export const RiskOverlay: React.FC<RiskOverlayProps> = ({
   const totalDelayHours = atRiskNodes.reduce((acc, curr) => acc + (curr.predicted_delay_days || 0) * 24, 0);
 
   return (
-    <div className="absolute bottom-5 left-5 z-20 flex gap-4 pointer-events-none">
-      {/* Metric Cards Bar */}
-      <div className="pointer-events-auto bg-gray-950/85 backdrop-blur-md border border-gray-800 rounded-xl p-3.5 shadow-2xl flex items-center gap-6">
+    <div className="absolute bottom-4 left-4 z-20 flex gap-4 pointer-events-none">
+      {/* Crisp Square Metric Bar */}
+      <div className="pointer-events-auto bg-white border-2 border-[#111216] p-3.5 shadow-[4px_4px_0px_0px_#111216] flex items-center gap-6">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-red-500/10 border border-red-500/30 flex items-center justify-center">
-            <AlertTriangle className="w-5 h-5 text-red-400" />
+          <div className="w-10 h-10 bg-[#FF5722] border-2 border-[#111216] flex items-center justify-center">
+            <AlertTriangle className="w-5 h-5 text-white" />
           </div>
           <div>
-            <div className="text-[10px] uppercase font-semibold tracking-wider text-gray-400">
+            <div className="text-[10px] uppercase font-bold tracking-wider text-neutral-600">
               Vulnerable Nodes
             </div>
-            <div className="text-lg font-bold font-mono text-white flex items-baseline gap-1.5">
+            <div className="text-lg font-extrabold text-[#111216] flex items-baseline gap-1.5">
               {atRiskNodes.length}
-              <span className="text-[11px] font-normal text-gray-400">/ {nodes.length}</span>
+              <span className="text-[11px] font-semibold text-neutral-500">/ {nodes.length}</span>
             </div>
           </div>
         </div>
 
-        <div className="w-px h-8 bg-gray-800" />
+        <div className="w-0.5 h-9 bg-[#111216]" />
 
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-center">
-            <Clock className="w-5 h-5 text-amber-400" />
+          <div className="w-10 h-10 bg-[#D4F542] border-2 border-[#111216] flex items-center justify-center">
+            <Clock className="w-5 h-5 text-[#111216]" />
           </div>
           <div>
-            <div className="text-[10px] uppercase font-semibold tracking-wider text-gray-400">
+            <div className="text-[10px] uppercase font-bold tracking-wider text-neutral-600">
               Est. Backlog Delay
             </div>
-            <div className="text-lg font-bold font-mono text-amber-400">
+            <div className="text-lg font-extrabold text-[#111216]">
               {Math.round(totalDelayHours)} hrs
             </div>
           </div>
         </div>
 
-        <div className="w-px h-8 bg-gray-800" />
+        <div className="w-0.5 h-9 bg-[#111216]" />
 
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-purple-500/10 border border-purple-500/30 flex items-center justify-center">
-            <Layers className="w-5 h-5 text-purple-400" />
+          <div className="w-10 h-10 bg-[#7B5CFF] border-2 border-[#111216] flex items-center justify-center">
+            <Layers className="w-5 h-5 text-white" />
           </div>
           <div>
-            <div className="text-[10px] uppercase font-semibold tracking-wider text-gray-400">
+            <div className="text-[10px] uppercase font-bold tracking-wider text-neutral-600">
               Cascading Hops
             </div>
-            <div className="text-lg font-bold font-mono text-purple-300">
+            <div className="text-lg font-extrabold text-[#111216]">
               3 Hops Deep
             </div>
           </div>
@@ -68,4 +68,3 @@ export const RiskOverlay: React.FC<RiskOverlayProps> = ({
     </div>
   );
 };
-

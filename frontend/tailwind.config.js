@@ -6,20 +6,25 @@ export default {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['"Montserrat"', 'sans-serif'],
+        mono: ['"Montserrat"', 'monospace'],
+      },
       colors: {
-        background: "#0b0f19",
-        card: "#111827",
-        border: "#1f2937",
-        primary: "#3b82f6",
+        background: "#F3F2EE",
+        surface: "#FFFFFF",
+        ink: "#111216",
+        accent: "#FF5722",
+        purpleAccent: "#7B5CFF",
+        limeAccent: "#D4F542",
         risk: {
-          low: "#10b981",
-          medium: "#f59e0b",
-          high: "#ef4444",
-          critical: "#dc2626"
+          low: "#10B981",
+          medium: "#F59E0B",
+          high: "#FF5722",
+          critical: "#DC2626"
         }
       }
     },
   },
   plugins: [],
 }
-
