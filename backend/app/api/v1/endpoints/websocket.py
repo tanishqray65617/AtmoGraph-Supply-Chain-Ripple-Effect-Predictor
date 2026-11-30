@@ -61,6 +61,7 @@ async def risk_stream_endpoint(websocket: WebSocket):
                 node_id = message.get("node_id")
                 shock_val = float(message.get("severity", 0.85))
                 delay_val = float(message.get("delay_days", 14.0))
+                horizon_days = int(message.get("horizon_days", 30))
 
                 # Update primary shocked node
                 graph_service.update_node_risk(node_id, shock_val, delay_val)
@@ -69,7 +70,8 @@ async def risk_stream_endpoint(websocket: WebSocket):
                 current_graph = graph_service.get_full_graph()
                 ripple_results = ripple_predictor.predict_ripple(
                     current_graph.get("nodes", []),
-                    current_graph.get("edges", [])
+                    current_graph.get("edges", []),
+                    horizon_days=horizon_days
                 )
 
                 # Apply propagated risks across downstream nodes
@@ -85,9 +87,32 @@ async def risk_stream_endpoint(websocket: WebSocket):
                 await manager.broadcast({
                     "type": "GRAPH_RISK_UPDATED",
                     "origin_node_id": node_id,
+                    "horizon_days": horizon_days,
                     "ripple_predictions": ripple_results,
                     "updated_graph": updated_graph
                 })
+
+            elif action == "SET_HORIZON":
+                horizon_days = int(message.get("horizon_days", 30))
+                current_graph = graph_service.get_full_graph()
+                ripple_results = ripple_predictor.predict_ripple(
+                    current_graph.get("nodes", []),
+                    current_graph.get("edges", []),
+                    horizon_days=horizon_days
+                )
+                for nid, metrics in ripple_results.items():
+                    graph_service.update_node_risk(
+                        nid,
+                        metrics["risk_score"],
+                        metrics["predicted_delay"]
+                    )
+                updated_graph = graph_service.get_full_graph()
+                await websocket.send_text(json.dumps({
+                    "type": "GRAPH_RISK_UPDATED",
+                    "horizon_days": horizon_days,
+                    "ripple_predictions": ripple_results,
+                    "updated_graph": updated_graph
+                }))
 
             elif action == "PING":
                 await websocket.send_text(json.dumps({"type": "PONG"}))
