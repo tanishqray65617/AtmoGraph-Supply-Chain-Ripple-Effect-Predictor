@@ -22,6 +22,7 @@ export const DemoPage: React.FC = () => {
   const [news, setNews] = useState<NewsIncident[]>([]);
   const [selectedNode, setSelectedNode] = useState<SupplyNode | null>(null);
   const [riskThreshold, setRiskThreshold] = useState<number>(0.3);
+  const [horizonDays, setHorizonDays] = useState<number>(30);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [activeSimulation, setActiveSimulation] = useState<string | null>(null);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
@@ -178,6 +179,31 @@ export const DemoPage: React.FC = () => {
     }
   };
 
+  const handleHorizonChange = async (newHorizon: number) => {
+    setHorizonDays(newHorizon);
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ action: 'SET_HORIZON', horizon_days: newHorizon }));
+      return;
+    }
+    try {
+      const res = await fetch('/api/v1/predict/ripple', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ horizon_days: newHorizon, apply_to_graph: true })
+      });
+      if (res.ok) {
+        const graphRes = await fetch('/api/v1/graph');
+        if (graphRes.ok) {
+          const updated = await graphRes.json();
+          setNodes(updated.nodes || []);
+          setEdges(updated.edges || []);
+        }
+      }
+    } catch {
+      // ignore if offline
+    }
+  };
+
   const handleReset = async () => {
     try {
       await fetch('/api/v1/graph/reset', { method: 'POST' });
@@ -189,6 +215,7 @@ export const DemoPage: React.FC = () => {
     );
     setSelectedNode(null);
     setActiveSimulation(null);
+    setHorizonDays(30);
   };
 
   const highRiskCount = nodes.filter(n => (n.current_risk_score || 0) >= 0.5).length;
@@ -300,7 +327,7 @@ export const DemoPage: React.FC = () => {
             <div className="pointer-events-auto px-3.5 py-2 rounded-lg bg-gray-900/90 backdrop-blur border border-gray-800 text-xs flex items-center gap-3 shadow-xl">
               <Sliders className="w-3.5 h-3.5 text-blue-400" />
               <label className="text-gray-300">
-                Highlight Edge Threshold: {riskThreshold.toFixed(2)}
+                Edge Threshold: {riskThreshold.toFixed(2)}
               </label>
               <input
                 type="range"
@@ -309,7 +336,23 @@ export const DemoPage: React.FC = () => {
                 step="0.05"
                 value={riskThreshold}
                 onChange={(e) => setRiskThreshold(parseFloat(e.target.value))}
-                className="w-24 accent-blue-500 cursor-pointer"
+                className="w-20 accent-blue-500 cursor-pointer"
+              />
+            </div>
+
+            <div className="pointer-events-auto px-3.5 py-2 rounded-lg bg-gray-900/90 backdrop-blur border border-gray-800 text-xs flex items-center gap-3 shadow-xl">
+              <Clock className="w-3.5 h-3.5 text-purple-400" />
+              <label className="text-gray-300">
+                Horizon: {horizonDays === 0 ? 'Now' : `+${horizonDays}d`}
+              </label>
+              <input
+                type="range"
+                min="0"
+                max="90"
+                step="30"
+                value={horizonDays}
+                onChange={(e) => handleHorizonChange(parseInt(e.target.value, 10))}
+                className="w-20 accent-purple-500 cursor-pointer"
               />
             </div>
 
