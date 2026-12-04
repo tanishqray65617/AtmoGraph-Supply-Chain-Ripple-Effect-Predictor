@@ -1,5 +1,5 @@
 import json
-import os
+from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from typing import Optional, Dict, Any
@@ -71,18 +71,12 @@ async def predict_supply_ripple(payload: RipplePredictRequest) -> Dict[str, Any]
 @router.get("/predict/metrics")
 async def get_gnn_evaluation_metrics() -> Dict[str, Any]:
     """Return latest GNN multi-horizon regression training & cross-validation metrics."""
-    base_dir = os.path.dirname(
-        os.path.dirname(
-            os.path.dirname(
-                os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-            )
-        )
-    )
-    metrics_path = os.path.join(base_dir, "data", "gnn_evaluation_metrics.json")
-    if not os.path.exists(metrics_path):
+    project_root = Path(__file__).resolve().parents[5]
+    metrics_path = project_root / "data" / "gnn_evaluation_metrics.json"
+    if not metrics_path.exists():
         return {
             "status": "not_trained",
             "message": "Run backend/ml/train_gnn.py to generate evaluation metrics.",
         }
-    with open(metrics_path, "r", encoding="utf-8") as f:
+    with metrics_path.open("r", encoding="utf-8") as f:
         return json.load(f)

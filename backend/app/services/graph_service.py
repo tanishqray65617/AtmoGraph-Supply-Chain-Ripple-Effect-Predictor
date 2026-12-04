@@ -42,6 +42,7 @@ class GraphService:
             return None
 
         if self.driver is None:
+            candidate = None
             try:
                 candidate = GraphDatabase.driver(
                     settings.NEO4J_URI,
@@ -52,6 +53,11 @@ class GraphService:
                 candidate.verify_connectivity()
                 self.driver = candidate
             except Exception as e:
+                if candidate is not None:
+                    try:
+                        candidate.close()
+                    except Exception:
+                        pass
                 logger.warning(f"Neo4j driver connection failed: {e}. Utilizing in-memory graph repository for 60s.")
                 self.driver = None
                 self._neo4j_retry_after = now + 60.0
