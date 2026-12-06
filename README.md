@@ -77,7 +77,19 @@ cd frontend
 npm install
 npm run dev
 ```
-Open your browser at `http://localhost:5173`.
+- **Main Dashboard**: `http://localhost:5173/` (Includes 30/60/90-day forecast timeline slider, custom NLP news simulator, real-time shock timeline, and Neo4j linked-nodes explorer)
+- **Classic Dark-Mode Demo**: `http://localhost:5173/demo`
+
+### 4. GNN Training & Automated Verification
+```bash
+# Run 5-fold GNN node regression training & evaluation
+python backend/ml/train_gnn.py
+
+# Run end-to-end REST, NLP, GNN & WebSocket integration tests
+cd backend
+python -m unittest discover -s tests -v
+```
+See [`docs/MODEL_EVALUATION.md`](docs/MODEL_EVALUATION.md) for cross-validation benchmarks (`MAE = 0.4112 days`, `R² = 0.9461`).
 
 ---
 
