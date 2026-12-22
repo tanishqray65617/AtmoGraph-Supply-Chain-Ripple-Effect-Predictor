@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f5f7f5" />
+    <title>AtmoGraph · Supply Chain Intelligence</title>
+    <link rel="icon" type="image/png" href="/atmograph.png" />
+    <link rel="preload" href="/atmograph.png" as="image" />
+    <link rel="stylesheet" href="/src/preloader.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400..700&family=Manrope:wght@400..800&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <div id="app-preloader" class="app-preloader" role="status" aria-label="Loading AtmoGraph">
+      <div class="preloader-layer preloader-layer-back" aria-hidden="true"></div>
+      <div class="preloader-layer preloader-layer-middle" aria-hidden="true"></div>
+      <div class="preloader-layer preloader-layer-front" aria-hidden="true">
+        <div class="preloader-brand">
+          <img src="/atmograph.png" width="68" height="74" alt="" />
+          <span>AtmoGraph</span>
+        </div>
+      </div>
+    </div>
+    <div id="root" inert></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
