@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import { useEffect, useId, useMemo, useRef } from 'react';
 import * as d3 from 'd3';
 import { SupplyNode, SupplyEdge } from '../types/graph';
 
@@ -10,222 +10,149 @@ interface NetworkGraphProps {
   riskThreshold: number;
 }
 
-const TYPE_COLORS: Record<string, string> = {
-  RawMaterialSupplier: '#7B5CFF', // Electric Purple
-  Manufacturer: '#111216',        // Solid Ink Black
-  Port: '#0EA5E9',                // Crisp Sky Blue
-  DistributionCenter: '#D4F542',  // Acid Lime
-  Retailer: '#10B981'             // Emerald
+export const NODE_TYPES = {
+  RawMaterialSupplier: { label: 'Supplier', color: '#89cbb2', radius: 5 },
+  Port: { label: 'Port', color: '#d2f0db', radius: 8 },
+  Manufacturer: { label: 'Manufacturer', color: '#75ac9d', radius: 6.8 },
+  DistributionCenter: { label: 'Distribution center', color: '#a5bbb6', radius: 5.6 },
+  Retailer: { label: 'Retailer', color: '#617e78', radius: 4.4 }
 };
 
-export const NetworkGraph: React.FC<NetworkGraphProps> = ({
-  nodes,
-  edges,
-  selectedNode,
-  onSelectNode,
-  riskThreshold
-}) => {
-  const svgRef = useRef<SVGSVGElement | null>(null);
-  const zoomTransformRef = useRef<d3.ZoomTransform>(d3.zoomIdentity);
+type GraphPoint = d3.SimulationNodeDatum & Pick<SupplyNode, 'id' | 'type'>;
+type GraphLink = { source: GraphPoint; target: GraphPoint };
+const endpointId = (endpoint: string | SupplyNode) => typeof endpoint === 'string' ? endpoint : endpoint.id;
+const WIDTH = 760;
+const HEIGHT = 396;
+
+export function NetworkGraph({ nodes, edges, selectedNode, onSelectNode, riskThreshold }: NetworkGraphProps) {
+  const svgRef = useRef<SVGSVGElement>(null);
+  const zoomControls = useRef<(scale?: number) => void>();
+  const dataRef = useRef({ nodes, onSelectNode });
+  const markerId = useId().replace(/:/g, '');
+  dataRef.current = { nodes, onSelectNode };
+
+  // Keep geometry independent of telemetry, selection and risk threshold.
+  const topology = useMemo(() => JSON.stringify({
+    points: nodes.map(({ id, type }) => ({ id, type })),
+    edges: edges.map(({ source, target }) => [endpointId(source), endpointId(target)])
+  }), [nodes, edges]);
 
   useEffect(() => {
-    if (!svgRef.current || nodes.length === 0) return;
-
+    if (!svgRef.current) return;
     const svg = d3.select(svgRef.current);
-    const width = svgRef.current.clientWidth || 800;
-    const height = svgRef.current.clientHeight || 600;
+    const { points, edges: pairs } = JSON.parse(topology) as { points: GraphPoint[]; edges: [string, string][] };
+    const byId = new Map(points.map(point => [point.id, point]));
+    const links: GraphLink[] = [];
+    for (const [sourceId, targetId] of pairs) {
+      const source = byId.get(sourceId);
+      const target = byId.get(targetId);
+      if (source && target) links.push({ source, target });
+    }
 
-    svg.selectAll('*').remove();
-
-    // Crisp flat arrowheads (no glow filters)
-    const defs = svg.append('defs');
-
-    defs.append('marker')
-      .attr('id', 'arrow')
-      .attr('viewBox', '0 -5 10 10')
-      .attr('refX', 20)
-      .attr('refY', 0)
-      .attr('markerWidth', 6)
-      .attr('markerHeight', 6)
-      .attr('orient', 'auto')
-      .append('path')
-      .attr('d', 'M0,-5L10,0L0,5')
-      .attr('fill', '#111216');
-
-    defs.append('marker')
-      .attr('id', 'arrow-risk')
-      .attr('viewBox', '0 -5 10 10')
-      .attr('refX', 20)
-      .attr('refY', 0)
-      .attr('markerWidth', 6)
-      .attr('markerHeight', 6)
-      .attr('orient', 'auto')
-      .append('path')
-      .attr('d', 'M0,-5L10,0L0,5')
-      .attr('fill', '#FF5722');
-
-    const container = svg.append('g').attr('class', 'graph-container');
-
-    // Zoom behavior
+    const layer = svg.append('g');
     const zoom = d3.zoom<SVGSVGElement, unknown>()
-      .scaleExtent([0.2, 4])
-      .on('zoom', (event) => {
-        zoomTransformRef.current = event.transform;
-        container.attr('transform', event.transform);
-      });
-
-    svg.call(zoom).call(zoom.transform, zoomTransformRef.current);
-
-    // Deep copy graph data for D3 force simulation
-    const simulationNodes = nodes.map(d => ({ ...d }));
-    const nodeMap = new Map(simulationNodes.map(d => [d.id, d]));
-
-    const simulationLinks = edges
-      .filter(e => {
-        const src = typeof e.source === 'object' ? e.source.id : e.source;
-        const tgt = typeof e.target === 'object' ? e.target.id : e.target;
-        return nodeMap.has(src) && nodeMap.has(tgt);
-      })
-      .map(e => ({
-        ...e,
-        source: nodeMap.get(typeof e.source === 'object' ? e.source.id : e.source)!,
-        target: nodeMap.get(typeof e.target === 'object' ? e.target.id : e.target)!
-      }));
-
-    // Setup Force Simulation
-    const simulation = d3.forceSimulation<any>(simulationNodes)
-      .force('link', d3.forceLink<any, any>(simulationLinks).id(d => d.id).distance(115))
-      .force('charge', d3.forceManyBody().strength(-340))
-      .force('center', d3.forceCenter(width / 2, height / 2))
-      .force('collision', d3.forceCollide().radius(30));
-
-    // Render Edges
-    const link = container.append('g')
-      .attr('class', 'links')
-      .selectAll('line')
-      .data(simulationLinks)
-      .enter()
-      .append('line')
-      .attr('stroke', (d) => {
-        const srcRisk = d.source.current_risk_score || 0;
-        const tgtRisk = d.target.current_risk_score || 0;
-        return (srcRisk > riskThreshold || tgtRisk > riskThreshold) ? '#FF5722' : '#9CA3AF';
-      })
-      .attr('stroke-opacity', (d) => {
-        const srcRisk = d.source.current_risk_score || 0;
-        const tgtRisk = d.target.current_risk_score || 0;
-        return (srcRisk > riskThreshold || tgtRisk > riskThreshold) ? 0.95 : 0.65;
-      })
-      .attr('stroke-width', (d) => {
-        const srcRisk = d.source.current_risk_score || 0;
-        const tgtRisk = d.target.current_risk_score || 0;
-        if (srcRisk > riskThreshold || tgtRisk > riskThreshold) return 2.5;
-        return d.criticality === 'CRITICAL' ? 2 : 1.25;
-      })
-      .attr('marker-end', (d) => {
-        const srcRisk = d.source.current_risk_score || 0;
-        const tgtRisk = d.target.current_risk_score || 0;
-        return (srcRisk > riskThreshold || tgtRisk > riskThreshold) ? 'url(#arrow-risk)' : 'url(#arrow)';
-      });
-
-    // Render Node Groups
-    const node = container.append('g')
-      .attr('class', 'nodes')
-      .selectAll('g')
-      .data(simulationNodes)
-      .enter()
-      .append('g')
-      .attr('cursor', 'pointer')
-      .on('click', (_, d) => {
-        onSelectNode(d);
-      })
-      .call(
-        d3.drag<any, any>()
-          .on('start', (event, d) => {
-            if (!event.active) simulation.alphaTarget(0.3).restart();
-            d.fx = d.x;
-            d.fy = d.y;
-          })
-          .on('drag', (event, d) => {
-            d.fx = event.x;
-            d.fy = event.y;
-          })
-          .on('end', (event, d) => {
-            if (!event.active) simulation.alphaTarget(0);
-            d.fx = null;
-            d.fy = null;
-          })
-      );
-
-    // Solid outer square frame for disrupted nodes (no glow, no ping)
-    node.each(function(d) {
-      const g = d3.select(this);
-      const isHighRisk = (d.current_risk_score || 0) >= 0.7;
-      if (isHighRisk) {
-        g.append('rect')
-          .attr('x', -16)
-          .attr('y', -16)
-          .attr('width', 32)
-          .attr('height', 32)
-          .attr('fill', 'none')
-          .attr('stroke', '#FF5722')
-          .attr('stroke-width', 2)
-          .attr('stroke-dasharray', '4,2');
-      }
-    });
-
-    // Crisp Square Node Shape with Solid Black Border
-    node.append('rect')
-      .attr('x', d => (selectedNode?.id === d.id ? -13 : -10))
-      .attr('y', d => (selectedNode?.id === d.id ? -13 : -10))
-      .attr('width', d => (selectedNode?.id === d.id ? 26 : 20))
-      .attr('height', d => (selectedNode?.id === d.id ? 26 : 20))
-      .attr('fill', (d) => {
-        const risk = d.current_risk_score || 0;
-        if (risk >= 0.75) return '#FF5722'; // Vivid Orange-Red
-        if (risk >= 0.40) return '#F59E0B'; // Amber
-        return TYPE_COLORS[d.type] || '#6B7280';
-      })
-      .attr('stroke', '#111216')
-      .attr('stroke-width', d => (selectedNode?.id === d.id ? 3 : 2));
-
-    // High-contrast Montserrat Node Label
-    node.append('text')
-      .text(d => d.name)
-      .attr('x', 15)
-      .attr('y', 4)
-      .attr('font-family', 'Montserrat, sans-serif')
-      .attr('font-size', '10px')
-      .attr('fill', '#111216')
-      .attr('font-weight', d => ((d.current_risk_score || 0) >= 0.5 || selectedNode?.id === d.id ? '700' : '600'))
-      .attr('pointer-events', 'none');
-
-    // Simulation Tick Updates
-    simulation.on('tick', () => {
-      link
-        .attr('x1', d => d.source.x ?? 0)
-        .attr('y1', d => d.source.y ?? 0)
-        .attr('x2', d => d.target.x ?? 0)
-        .attr('y2', d => d.target.y ?? 0);
-
-      node.attr('transform', d => `translate(${d.x ?? 0},${d.y ?? 0})`);
-    });
-
-    return () => {
-      simulation.stop();
+      .extent([[0, 0], [WIDTH, HEIGHT]])
+      .scaleExtent([0.55, 3.5])
+      .on('zoom', event => layer.attr('transform', event.transform));
+    svg.call(zoom).call(zoom.transform, d3.zoomIdentity);
+    zoomControls.current = scale => {
+      const change = (target: typeof svg | d3.Transition<SVGSVGElement, unknown, null, undefined>) => {
+        if (scale) zoom.scaleBy(target, scale);
+        else zoom.transform(target, d3.zoomIdentity);
+      };
+      svg.interrupt();
+      change(window.matchMedia('(prefers-reduced-motion: reduce)').matches ? svg : svg.transition().duration(220));
     };
-  }, [nodes, edges, selectedNode, riskThreshold]);
+
+    const simulation = d3.forceSimulation(points)
+      .force('link', d3.forceLink<GraphPoint, GraphLink>(links).distance(58).strength(0.45))
+      .force('charge', d3.forceManyBody().strength(-79))
+      .force('collision', d3.forceCollide<GraphPoint>().radius(point => NODE_TYPES[point.type].radius + 9))
+      .force('x', d3.forceX<GraphPoint>(WIDTH / 2).strength(0.045))
+      .force('y', d3.forceY<GraphPoint>(HEIGHT / 2).strength(0.18))
+      .stop();
+    simulation.tick(210);
+
+    const initialScale = d3.scaleLinear()
+      .domain(d3.extent(points, point => point.x) as [number, number])
+      .range([86, WIDTH - 86]);
+    points.forEach(point => { point.x = initialScale(point.x ?? WIDTH / 2); });
+
+    const edge = layer.append('g').attr('aria-hidden', 'true')
+      .selectAll('line').data(links).join('line').attr('class', 'topology-edge');
+    const pick = (point: GraphPoint) => {
+      const item = dataRef.current.nodes.find(node => node.id === point.id);
+      if (item) dataRef.current.onSelectNode(item);
+    };
+    const point = layer.append('g').selectAll<SVGGElement, GraphPoint>('g').data(points).join('g')
+      .attr('class', 'topology-node').attr('role', 'button').attr('tabindex', 0)
+      .on('click', (event, item) => { if (!event.defaultPrevented) pick(item); })
+      .on('keydown', (event, item) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        pick(item);
+      })
+      .call(d3.drag<SVGGElement, GraphPoint>()
+        .on('drag', (event, item) => {
+          item.x = event.x;
+          item.y = event.y;
+          draw();
+        }));
+
+    point.append('circle').attr('r', 13).attr('fill', 'transparent');
+    point.append('circle').attr('class', 'node-ring').attr('r', item => NODE_TYPES[item.type].radius + 4);
+    point.append('circle').attr('class', 'node-dot')
+      .attr('r', item => NODE_TYPES[item.type].radius)
+      .style('--node-color', item => NODE_TYPES[item.type].color);
+    point.append('title');
+    point.append('text').attr('class', 'node-label').attr('x', 13).attr('dy', '0.34em');
+
+    function draw() {
+      edge.attr('x1', d => d.source.x ?? 0).attr('y1', d => d.source.y ?? 0)
+        .attr('x2', d => d.target.x ?? 0).attr('y2', d => d.target.y ?? 0);
+      point.attr('transform', d => `translate(${d.x ?? 0},${d.y ?? 0})`);
+    }
+
+    draw();
+    return () => {
+      svg.interrupt().on('.zoom', null);
+      layer.remove();
+      zoomControls.current = undefined;
+    };
+  }, [topology]);
+
+  useEffect(() => {
+    const svg = d3.select(svgRef.current);
+    const byId = new Map(nodes.map(node => [node.id, node]));
+    const isRisk = (id: string) => (byId.get(id)?.current_risk_score ?? 0) >= riskThreshold;
+    const points = svg.selectAll<SVGGElement, GraphPoint>('.topology-node')
+      .classed('at-risk', point => isRisk(point.id))
+      .classed('is-selected', point => point.id === selectedNode?.id)
+      .attr('aria-pressed', point => String(point.id === selectedNode?.id))
+      .attr('aria-label', point => byId.get(point.id)?.name ?? point.id);
+    points.select('title').text(point => byId.get(point.id)?.name ?? point.id);
+    points.select('text').text(point => byId.get(point.id)?.name ?? point.id);
+    svg.selectAll<SVGLineElement, GraphLink>('.topology-edge')
+      .classed('at-risk', edge => isRisk(edge.source.id) || isRisk(edge.target.id))
+      .classed('is-linked', edge => edge.source.id === selectedNode?.id || edge.target.id === selectedNode?.id)
+      .attr('marker-end', edge => edge.source.id === selectedNode?.id || edge.target.id === selectedNode?.id
+        ? `url(#${markerId})` : null);
+  }, [topology, nodes, selectedNode, riskThreshold, markerId]);
 
   return (
-    <div
-      className="w-full flex-1 h-[620px] min-h-[620px] relative overflow-hidden bg-[#FAF9F6]"
-      style={{
-        backgroundImage:
-          'linear-gradient(to right, #E6E4DC 1px, transparent 1px), linear-gradient(to bottom, #E6E4DC 1px, transparent 1px)',
-        backgroundSize: '32px 32px'
-      }}
-    >
-      <svg ref={svgRef} className="w-full h-full min-h-[620px] block select-none" />
+    <div className="graph-canvas">
+      <svg ref={svgRef} viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="network-svg" aria-label="Interactive supply chain network">
+        <defs>
+          <marker id={markerId} viewBox="0 0 8 8" refX="14" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0 0L8 4L0 8Z" fill="#a4dfbe" />
+          </marker>
+        </defs>
+      </svg>
+      <div className="graph-zoom" role="group" aria-label="Graph zoom controls">
+        <button type="button" aria-label="Zoom in" onClick={() => zoomControls.current?.(1.26)}>+</button>
+        <button type="button" aria-label="Zoom out" onClick={() => zoomControls.current?.(1 / 1.26)}>−</button>
+        <button type="button" aria-label="Reset graph view" onClick={() => zoomControls.current?.()}>Fit</button>
+      </div>
     </div>
   );
-};
+}

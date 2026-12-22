@@ -1,6 +1,7 @@
-import React, { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as d3 from 'd3';
 import { SupplyNode } from '../types/graph';
+import { NODE_TYPES } from './NetworkGraph';
 
 export interface TelemetryPoint {
   timestamp: string;
@@ -15,256 +16,82 @@ interface RealtimeChartProps {
   wsConnected: boolean;
 }
 
-const TIER_ORDER: Array<SupplyNode['type']> = [
-  'RawMaterialSupplier',
-  'Port',
-  'Manufacturer',
-  'DistributionCenter',
-  'Retailer'
-];
+const TIER_ORDER: SupplyNode['type'][] = ['RawMaterialSupplier', 'Port', 'Manufacturer', 'DistributionCenter', 'Retailer'];
 
-const TIER_LABELS: Record<string, string> = {
-  RawMaterialSupplier: 'Suppliers',
-  Port: 'Ports',
-  Manufacturer: 'Manufacturers',
-  DistributionCenter: 'Dist. Centers',
-  Retailer: 'Retailers'
-};
-
-const TIER_COLORS: Record<string, string> = {
-  RawMaterialSupplier: '#7B5CFF',
-  Port: '#0EA5E9',
-  Manufacturer: '#111216',
-  DistributionCenter: '#D4F542',
-  Retailer: '#10B981'
-};
-
-export const RealtimeChart: React.FC<RealtimeChartProps> = ({
-  history,
-  nodes,
-  wsConnected
-}) => {
-  const svgRef = useRef<SVGSVGElement | null>(null);
+export function RealtimeChart({ history, nodes, wsConnected }: RealtimeChartProps) {
+  const chartRef = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(550);
 
   useEffect(() => {
-    if (!svgRef.current || history.length === 0) return;
+    if (!chartRef.current) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(220, Math.round(entry.contentRect.width))));
+    observer.observe(chartRef.current);
+    return () => observer.disconnect();
+  }, []);
 
-    const svg = d3.select(svgRef.current);
-    const width = svgRef.current.clientWidth || 700;
-    const height = 220;
-    const margin = { top: 20, right: 24, bottom: 32, left: 44 };
-    const innerW = Math.max(200, width - margin.left - margin.right);
-    const innerH = height - margin.top - margin.bottom;
-
-    svg.selectAll('*').remove();
-
-    const g = svg
-      .attr('viewBox', `0 0 ${width} ${height}`)
-      .append('g')
-      .attr('transform', `translate(${margin.left},${margin.top})`);
-
-    const x = d3
-      .scaleLinear()
-      .domain([0, Math.max(1, history.length - 1)])
-      .range([0, innerW]);
-
-    const y = d3.scaleLinear().domain([0, 100]).range([innerH, 0]);
-
-    // Horizontal grid lines
-    g.append('g')
-      .selectAll('line')
-      .data([0, 25, 50, 75, 100])
-      .enter()
-      .append('line')
-      .attr('x1', 0)
-      .attr('x2', innerW)
-      .attr('y1', d => y(d))
-      .attr('y2', d => y(d))
-      .attr('stroke', '#E5E3DC')
-      .attr('stroke-width', 1);
-
-    // Axes
-    const xAxis = d3
-      .axisBottom(x)
-      .ticks(Math.min(history.length, 8))
-      .tickFormat((d) => history[Number(d)]?.timestamp ?? '');
-
-    const yAxis = d3.axisLeft(y).ticks(4).tickFormat(d => `${d}%`);
-
-    g.append('g')
-      .attr('transform', `translate(0,${innerH})`)
-      .call(xAxis)
-      .call(axis => axis.select('.domain').attr('stroke', '#111216').attr('stroke-width', 2))
-      .call(axis => axis.selectAll('line').attr('stroke', '#111216'))
-      .call(axis =>
-        axis
-          .selectAll('text')
-          .attr('font-family', 'Montserrat, sans-serif')
-          .attr('font-size', '10px')
-          .attr('font-weight', '600')
-          .attr('fill', '#111216')
-      );
-
-    g.append('g')
-      .call(yAxis)
-      .call(axis => axis.select('.domain').attr('stroke', '#111216').attr('stroke-width', 2))
-      .call(axis => axis.selectAll('line').attr('stroke', '#111216'))
-      .call(axis =>
-        axis
-          .selectAll('text')
-          .attr('font-family', 'Montserrat, sans-serif')
-          .attr('font-size', '10px')
-          .attr('font-weight', '600')
-          .attr('fill', '#111216')
-      );
-
-    // Area fill under risk line (flat sharp tint, no gradient glow)
-    const area = d3
-      .area<TelemetryPoint>()
-      .x((_, i) => x(i))
-      .y0(innerH)
-      .y1(d => y(d.avgRiskPct));
-
-    g.append('path')
-      .datum(history)
-      .attr('fill', '#FF5722')
-      .attr('fill-opacity', 0.14)
-      .attr('d', area);
-
-    // Sharp Risk Line
-    const riskLine = d3
-      .line<TelemetryPoint>()
-      .x((_, i) => x(i))
-      .y(d => y(d.avgRiskPct));
-
-    g.append('path')
-      .datum(history)
-      .attr('fill', 'none')
-      .attr('stroke', '#FF5722')
-      .attr('stroke-width', 2.5)
-      .attr('d', riskLine);
-
-    // Delay Line (scaled 0-30 days -> 0-100%)
-    const delayLine = d3
-      .line<TelemetryPoint>()
-      .x((_, i) => x(i))
-      .y(d => y(Math.min(100, (d.maxDelayDays / 30) * 100)));
-
-    g.append('path')
-      .datum(history)
-      .attr('fill', 'none')
-      .attr('stroke', '#7B5CFF')
-      .attr('stroke-width', 2)
-      .attr('stroke-dasharray', '5,3')
-      .attr('d', delayLine);
-
-    // Square data points
-    g.selectAll('.risk-point')
-      .data(history)
-      .enter()
-      .append('rect')
-      .attr('x', (_, i) => x(i) - 3.5)
-      .attr('y', d => y(d.avgRiskPct) - 3.5)
-      .attr('width', 7)
-      .attr('height', 7)
-      .attr('fill', '#FF5722')
-      .attr('stroke', '#111216')
-      .attr('stroke-width', 1.5);
-  }, [history]);
-
-  // Aggregate per-tier average risk
-  const tierStats = TIER_ORDER.map(type => {
-    const group = nodes.filter(n => n.type === type);
-    const avgRisk =
-      group.length > 0
-        ? (group.reduce((acc, n) => acc + (n.current_risk_score || 0), 0) / group.length) * 100
-        : 0;
-    const impacted = group.filter(n => (n.current_risk_score || 0) >= 0.4).length;
+  const tiers = TIER_ORDER.map(type => {
+    const group = nodes.filter(node => node.type === type);
     return {
       type,
-      label: TIER_LABELS[type],
-      color: TIER_COLORS[type],
-      avgRisk,
-      impacted,
-      total: group.length
+      total: group.length,
+      impacted: group.filter(node => node.current_risk_score >= 0.4).length,
+      risk: group.length ? group.reduce((sum, node) => sum + (node.current_risk_score || 0), 0) / group.length * 100 : 0
     };
   });
-
   const latest = history[history.length - 1];
+  const height = 200;
+  const bottom = height - 30;
+  const left = 32;
+  const right = width - 32;
+  const x = d3.scaleLinear([0, Math.max(1, history.length - 1)], [left, right]);
+  const yRisk = d3.scaleLinear([0, 100], [bottom, 16]);
+  const delayMax = Math.max(30, Math.ceil(Math.max(0, ...history.map(point => point.maxDelayDays)) / 15) * 15);
+  const yDelay = d3.scaleLinear([0, delayMax], [bottom, 16]);
+  const area = d3.area<TelemetryPoint>().x((_, index) => x(index)).y0(bottom).y1(point => yRisk(point.avgRiskPct));
+  const risk = d3.line<TelemetryPoint>().x((_, index) => x(index)).y(point => yRisk(point.avgRiskPct));
+  const delay = d3.line<TelemetryPoint>().x((_, index) => x(index)).y(point => yDelay(point.maxDelayDays));
+  const labelIndices = [...new Set([0, Math.floor((history.length - 1) / 2), history.length - 1])];
 
   return (
-    <section className="bg-[#F3F2EE] border-t-2 border-[#111216] p-6 md:p-8">
-      <div className="max-w-[1600px] mx-auto space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-[#111216] pb-4">
-          <div>
-            <h2 className="text-xl md:text-2xl font-extrabold text-[#111216] tracking-tight">
-              Real-Time Risk Propagation Graph
-            </h2>
-            <p className="text-xs font-medium text-neutral-700 mt-1">
-              Live streaming shock index and multi-hop delay cascade across supply chain tiers
-            </p>
-          </div>
-          <div className="flex items-center gap-3 text-xs font-bold">
-            <span className="px-3 py-1.5 bg-white border-2 border-[#111216] flex items-center gap-2">
-              <span className={`w-2.5 h-2.5 border border-[#111216] ${wsConnected ? 'bg-[#10B981]' : 'bg-[#D4F542]'}`} />
-              {wsConnected ? 'WEBSOCKET STREAMING' : 'LIVE TELEMETRY TICK'}
-            </span>
-            {latest && (
-              <span className="px-3 py-1.5 bg-[#111216] text-white border-2 border-[#111216]">
-                AVG RISK: {latest.avgRiskPct.toFixed(1)}% · MAX DELAY: {latest.maxDelayDays.toFixed(1)}d
-              </span>
+    <section className="telemetry-section" aria-labelledby="telemetry-title">
+      <header className="panel-heading"><div><h2 id="telemetry-title">Risk telemetry</h2><p>Network exposure and predicted delays over time.</p></div>
+        <span className="connection" data-live={wsConnected}><i />{wsConnected ? 'Live' : 'Local snapshot'}</span>
+      </header>
+      <div className="content-bento telemetry-grid">
+        <div className="surface block">
+          <div className="panel-heading"><div><h3>Risk and delay over time</h3><p>{latest ? `${latest.avgRiskPct.toFixed(1)}% average risk · ${latest.maxDelayDays.toFixed(1)} days peak delay` : 'Waiting for telemetry'}</p></div></div>
+          <div className="chart-legend"><span><i />Average risk (%)</span><span><i />Peak delay (days)</span></div>
+          <div ref={chartRef} className="telemetry-chart">
+            {history.length > 0 && (
+              <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Average risk and peak delay over the latest telemetry samples">
+                {[0, 25, 50, 75, 100].map(value => (
+                  <g key={value}>
+                    <line x1={left} x2={right} y1={yRisk(value)} y2={yRisk(value)} className="chart-gridline" />
+                    <text x={left - 7} y={yRisk(value) + 3} textAnchor="end">{value}%</text>
+                    <text x={right + 7} y={yRisk(value) + 3}>{Number((delayMax * value / 100).toFixed(1))}</text>
+                  </g>
+                ))}
+                <path d={area(history) ?? undefined} className="chart-area" />
+                <path d={risk(history) ?? undefined} className="chart-risk" />
+                <path d={delay(history) ?? undefined} className="chart-delay" />
+                {latest && <circle cx={x(history.length - 1)} cy={yRisk(latest.avgRiskPct)} r="3" fill="#387d5c" />}
+                {labelIndices.map(index => history[index] && <text key={index} x={x(index)} y={height - 10} textAnchor="middle">{history[index].timestamp}</text>)}
+              </svg>
             )}
           </div>
         </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Live D3 Time-Series Graph */}
-          <div className="lg:col-span-2 bg-white border-2 border-[#111216] p-4 shadow-[4px_4px_0px_0px_#111216]">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <span className="text-xs font-extrabold uppercase tracking-wider text-[#111216]">
-                Shock Wave Timeline
-              </span>
-              <div className="flex items-center gap-4 text-[11px] font-bold text-[#111216]">
-                <span className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 bg-[#FF5722] border border-[#111216]" /> Network Risk %
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="w-3 h-0.5 bg-[#7B5CFF] border-t-2 border-dashed border-[#7B5CFF]" /> Peak Delay (30d Scale)
-                </span>
+        <div className="surface block">
+          <div className="panel-heading"><div><h3>Exposure by tier</h3><p>Nodes with a risk score of at least 40%.</p></div></div>
+          <div className="tier-list">
+            {tiers.map(tier => (
+              <div className="tier-row" key={tier.type}>
+                <div><strong>{NODE_TYPES[tier.type].label}</strong><span>{tier.impacted}/{tier.total} impacted · {tier.risk.toFixed(0)}% avg.</span></div>
+                <div className="tier-meter"><i style={{ transform: `scaleX(${Math.min(1, tier.risk / 100)})` }} /></div>
               </div>
-            </div>
-            <svg ref={svgRef} className="w-full h-[220px] block" />
-          </div>
-
-          {/* Tier-by-Tier Real-Time Impact Bars */}
-          <div className="bg-white border-2 border-[#111216] p-4 shadow-[4px_4px_0px_0px_#111216] flex flex-col justify-between">
-            <span className="text-xs font-extrabold uppercase tracking-wider text-[#111216] border-b-2 border-[#111216] pb-2 mb-3">
-              Tier Impact Breakdown
-            </span>
-            <div className="space-y-3 flex-1 flex flex-col justify-center">
-              {tierStats.map(tier => (
-                <div key={tier.type} className="space-y-1">
-                  <div className="flex justify-between text-xs font-bold text-[#111216]">
-                    <span>{tier.label}</span>
-                    <span>
-                      {tier.impacted}/{tier.total} impacted ({tier.avgRisk.toFixed(0)}%)
-                    </span>
-                  </div>
-                  <div className="w-full h-4 bg-[#EAE8E1] border border-[#111216]">
-                    <div
-                      className="h-full transition-all duration-300"
-                      style={{
-                        width: `${Math.min(100, Math.max(tier.avgRisk > 0 ? 4 : 0, tier.avgRisk))}%`,
-                        backgroundColor: tier.avgRisk >= 40 ? '#FF5722' : tier.color
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
+            ))}
           </div>
         </div>
       </div>
     </section>
   );
-};
+}

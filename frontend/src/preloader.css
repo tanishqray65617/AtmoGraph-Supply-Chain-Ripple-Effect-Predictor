@@ -1,0 +1,68 @@
+html:has(.app-preloader) {
+  overflow: hidden;
+}
+
+.app-preloader {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.preloader-layer {
+  position: absolute;
+  inset: 0;
+  animation-duration: 460ms;
+  animation-timing-function: cubic-bezier(.76, 0, .24, 1);
+  animation-fill-mode: both;
+}
+
+.preloader-layer-back {
+  background: #b8d9c8;
+  animation-delay: 160ms;
+}
+
+.preloader-layer-middle {
+  background: #328476;
+  animation-delay: 80ms;
+}
+
+.preloader-layer-front {
+  display: grid;
+  place-items: center;
+  background: #102923;
+  color: #edf7ef;
+}
+
+.preloader-brand {
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 2vw, 22px);
+  padding: 16px;
+  font-family: Manrope, "DM Sans", "Segoe UI", sans-serif;
+  font-size: clamp(32px, 6vw, 68px);
+  font-weight: 800;
+  letter-spacing: -.06em;
+  line-height: 1;
+}
+
+.preloader-brand img {
+  display: block;
+  width: clamp(42px, 7vw, 78px);
+  height: auto;
+}
+
+.app-preloader.is-leaving .preloader-layer {
+  animation-name: preloader-lift;
+}
+
+@keyframes preloader-lift {
+  to { transform: translateY(-100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-preloader.is-leaving .preloader-layer {
+    animation: none;
+  }
+}
